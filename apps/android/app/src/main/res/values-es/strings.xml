@@ -32,4 +32,8 @@
     <string name="found_choose">Elegir</string>
     <string name="found_close">Cerrar</string>
     <string name="deck_menu_cancel">Cancelar</string>
+
+    <string name="moved_ask">%1$s ahora está en %2$s. ¿Conectar?</string>
+    <string name="moved_connect">Conectar</string>
+    <string name="moved_not_now">Ahora no</string>
 </resources>

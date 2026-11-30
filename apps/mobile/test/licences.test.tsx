@@ -48,6 +48,33 @@ describe("Settings → Open-source licences", () => {
     expect(screen.queryByRole("group", { name: "About and updates" })).not.toBeInTheDocument();
   });
 
+  it("inside the Android app adds the notices of the Android app's own libraries after the web ones", async () => {
+    const ANDROID = "THIRD-PARTY NOTICES (ANDROID APP)\n\nandroidx.appcompat:appcompat 1.7.1\nLicence: Apache License, Version 2.0";
+    vi.stubGlobal("SpeedDeckAndroidDevice", { vibrate: () => true, computerName: () => "", thirdPartyNotices: () => ANDROID });
+    const { user } = renderLocalApp({ boards: [boardOf("talk", "Talk", [speakKey(0, "Hi")])] });
+    await screen.findByRole("button", { name: "Hi" });
+    await goTo(user, "Settings");
+    serveNotices(() => new Response(NOTICES));
+    await user.click(screen.getByRole("link", { name: "Open-source licences" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Open-source licences" });
+    const text = (await within(dialog).findByText(/androidx\.appcompat:appcompat 1\.7\.1/)).textContent ?? "";
+    expect(text).toContain("Copyright (c) Meta Platforms");
+    expect(text.indexOf("Copyright (c) Meta Platforms")).toBeLessThan(text.indexOf("THIRD-PARTY NOTICES (ANDROID APP)"));
+  });
+
+  it("shows only the web notices when the Android app gives none (a browser, or an older app)", async () => {
+    vi.stubGlobal("SpeedDeckAndroidDevice", { vibrate: () => true, computerName: () => "", thirdPartyNotices: () => "  " });
+    const { user } = renderLocalApp({ boards: [boardOf("talk", "Talk", [speakKey(0, "Hi")])] });
+    await screen.findByRole("button", { name: "Hi" });
+    await goTo(user, "Settings");
+    serveNotices(() => new Response(NOTICES));
+    await user.click(screen.getByRole("link", { name: "Open-source licences" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Open-source licences" });
+    expect((await within(dialog).findByText(/Copyright \(c\) Meta Platforms/)).textContent).toBe(NOTICES);
+  });
+
   it("says so when the notices cannot be loaded", async () => {
     const { user } = renderLocalApp({ boards: [boardOf("talk", "Talk", [speakKey(0, "Hi")])] });
     await screen.findByRole("button", { name: "Hi" });

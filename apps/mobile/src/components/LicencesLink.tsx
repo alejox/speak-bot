@@ -13,7 +13,27 @@ interface LicencesLinkProps {
 async function fetchNotices(): Promise<string> {
   const response = await fetch(`${import.meta.env.BASE_URL}${LICENCES_PATH}`);
   if (!response.ok) throw new Error(`Request failed with status ${response.status}.`);
-  return response.text();
+  const web = await response.text();
+  const android = androidNotices();
+  return android === null ? web : `${web.trimEnd()}\n\n\n${android}`;
+}
+
+/**
+ * The notices of the Android app's own libraries (`DeviceBridge.thirdPartyNotices`, built from its release
+ * classpath), or null outside the Android app or in an older one. They come from the app rather than the
+ * page because the page may be served by a computer, whose notices do not cover the phone's app.
+ */
+function androidNotices(host: object = globalThis): string | null {
+  const bridge = (host as Record<string, unknown>).SpeedDeckAndroidDevice;
+  if (typeof bridge !== "object" || bridge === null) return null;
+  const call = (bridge as Record<string, unknown>).thirdPartyNotices;
+  if (typeof call !== "function") return null;
+  try {
+    const answer: unknown = call.call(bridge);
+    return typeof answer === "string" && answer.trim() !== "" ? answer.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
