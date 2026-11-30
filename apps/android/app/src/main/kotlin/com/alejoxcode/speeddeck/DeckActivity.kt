@@ -32,9 +32,11 @@ import androidx.core.view.WindowInsetsControllerCompat
  * bundled in the APK when the user chose to speak without a computer ([LocalWebApp], speaking
  * through [SpeechBridge]).
  *
- * The saved computer is looked up on the network at launch and whenever it cannot be reached:
- * when it shows up at a new IP address the deck follows it without asking. Only when that fails
- * too, a native screen offers to retry or change computer.
+ * The saved computer is looked up on the network at launch and whenever it cannot be reached.
+ * Its id is public, so any device on the network can announce it: when the saved address does not
+ * answer and the id shows up at a new address, a banner asks before switching ([ReconnectDecision]);
+ * while the saved address answers, such announcements are ignored. When the deck cannot be loaded,
+ * a native screen offers to retry or change computer.
  * The system back button at the deck's root offers to change computer (or connect to one) or exit.
  *
  * Speaking without a computer, a "Connect computer" pill is always on screen, and computers found on
@@ -54,6 +56,11 @@ class DeckActivity : AppCompatActivity() {
     private lateinit var unreachablePanel: View
     private lateinit var searchingPanel: View
     private var discovery: DesktopDiscovery? = null
+    /** What the current search found so far; re-read when the deck fails to load. */
+    private var lastDiscovered = emptyList<DiscoveredDesktop>()
+    private lateinit var movedBanner: View
+    /** The announcement the moved-computer banner asks about. */
+    private var movedOffer: DiscoveredDesktop? = null
 
     /** Voice-only mode: looks for computers to offer in the banner while the deck is on screen. */
     private var offerDiscovery: DesktopDiscovery? = null
@@ -99,6 +106,10 @@ class DeckActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.deck_unreachable_address).text = address
         findViewById<Button>(R.id.deck_retry).setOnClickListener { retry() }
         findViewById<Button>(R.id.deck_change_computer).setOnClickListener { changeComputer() }
+        movedBanner = findViewById(R.id.deck_moved_banner)
+        findViewById<Button>(R.id.deck_moved_connect).setOnClickListener { followMovedComputer() }
+        findViewById<Button>(R.id.deck_moved_not_now).setOnClickListener { declineMovedComputer() }
+        keepClearOfCutout(movedBanner)
         connectPill = findViewById(R.id.deck_connect_pill)
         foundBanner = findViewById(R.id.deck_found_banner)
         if (local) setUpComputerOffer(savedInstanceState)
@@ -210,6 +221,7 @@ class DeckActivity : AppCompatActivity() {
         waitingForSearch = false
         unreachablePanel.visibility = View.GONE
         searchingPanel.visibility = View.GONE
+        hideMovedBanner()
         webView.visibility = View.VISIBLE
         clearHistoryWhenLoaded = true
         webView.stopLoading()
@@ -231,6 +243,8 @@ class DeckActivity : AppCompatActivity() {
         waitingForSearch = true
         unreachablePanel.visibility = View.GONE
         searchingPanel.visibility = View.VISIBLE
+        // An announcement seen while the deck was loading can be offered now.
+        evaluateDiscovered()
     }
 
     private fun showUnreachable() {
@@ -243,7 +257,10 @@ class DeckActivity : AppCompatActivity() {
     /** Looks for the saved computer on the network for a few seconds. */
     private fun startSearch() {
         if (local) return
-        val search = discovery ?: DesktopDiscovery(this, ::onDiscovered).also { discovery = it }
+        val search = discovery ?: DesktopDiscovery(this, ::onDiscovered).also {
+            discovery = it
+            lastDiscovered = emptyList()
+        }
         search.start()
         handler.removeCallbacks(searchTimeout)
         handler.postDelayed(searchTimeout, SEARCH_WINDOW_MS)
@@ -261,22 +278,59 @@ class DeckActivity : AppCompatActivity() {
     }
 
     private fun onDiscovered(desktops: List<DiscoveredDesktop>) {
+        lastDiscovered = desktops
+        evaluateDiscovered()
+    }
+
+    private fun savedAddressState(): SavedAddressState = when {
+        deckLoaded -> SavedAddressState.ANSWERS
+        waitingForSearch || unreachablePanel.visibility == View.VISIBLE -> SavedAddressState.UNREACHABLE
+        else -> SavedAddressState.LOADING
+    }
+
+    private fun evaluateDiscovered() {
         val current = saved ?: return
-        val found = ReconnectRule.find(current, desktops) ?: return
-        stopSearch()
-        val moved = ReconnectRule.addressChanged(current, found)
-        if (moved && deckLoaded) {
-            // The saved address works; keep it, and learn the computer's name for the disconnect banner.
-            if (current.name != found.name) saved = current.copy(name = found.name).also(store::save)
-            return
+        when (val decision = ReconnectDecision.decide(current, lastDiscovered, savedAddressState(), declinedAddresses)) {
+            ReconnectDecision.Ignore -> Unit
+            is ReconnectDecision.Same -> {
+                stopSearch()
+                // Learn the id of a computer paired by address, and its name for the disconnect banner.
+                val learned = current.copy(desktopId = decision.desktop.id, name = decision.desktop.name)
+                if (learned != current) saved = learned.also(store::save)
+                // Announced at the same address, yet the deck did not load: nothing else to try.
+                if (waitingForSearch) showUnreachable()
+            }
+            is ReconnectDecision.Ask -> {
+                stopSearch()
+                showUnreachable()
+                askToFollow(decision.desktop)
+            }
         }
-        saved = SavedDesktop(found.address, found.id, found.name).also(store::save)
+    }
+
+    private fun askToFollow(desktop: DiscoveredDesktop) {
+        movedOffer = desktop
+        val shownAddress = Uri.parse(desktop.address).authority ?: desktop.address
+        findViewById<TextView>(R.id.deck_moved_message).text = getString(R.string.moved_ask, desktop.name, shownAddress)
+        movedBanner.visibility = View.VISIBLE
+    }
+
+    private fun followMovedComputer() {
+        val desktop = movedOffer ?: return
+        saved = SavedDesktop(desktop.address, desktop.id, desktop.name).also(store::save)
         findViewById<TextView>(R.id.deck_unreachable_address).text = address
-        when {
-            moved -> load(address)
-            // Announced at the same address, yet the deck did not load: nothing else to try.
-            waitingForSearch -> showUnreachable()
-        }
+        load(address)
+    }
+
+    /** Keeps the saved address and does not ask again about this address while the app runs. */
+    private fun declineMovedComputer() {
+        movedOffer?.let { declinedAddresses += it.address }
+        hideMovedBanner()
+    }
+
+    private fun hideMovedBanner() {
+        movedOffer = null
+        movedBanner.visibility = View.GONE
     }
 
     private fun changeComputer() {
@@ -298,18 +352,20 @@ class DeckActivity : AppCompatActivity() {
         connectPill.setOnClickListener { connectToComputer() }
         findViewById<Button>(R.id.deck_found_connect).setOnClickListener { acceptOffer() }
         findViewById<ImageButton>(R.id.deck_found_close).setOnClickListener { dismissOffer() }
-        // Keep the overlays clear of a camera cutout; the system bars are hidden.
-        for (overlay in listOf(connectPill, foundBanner)) {
-            val margins = overlay.layoutParams as ViewGroup.MarginLayoutParams
-            val baseTop = margins.topMargin
-            ViewCompat.setOnApplyWindowInsetsListener(overlay) { view, insets ->
-                val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                (view.layoutParams as ViewGroup.MarginLayoutParams).topMargin = baseTop + cutout.top
-                view.requestLayout()
-                insets
-            }
-        }
+        keepClearOfCutout(connectPill)
+        keepClearOfCutout(foundBanner)
         showOffer(FoundComputerOffer.None)
+    }
+
+    /** Keeps an overlay at the top clear of a camera cutout; the system bars are hidden. */
+    private fun keepClearOfCutout(overlay: View) {
+        val baseTop = (overlay.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+        ViewCompat.setOnApplyWindowInsetsListener(overlay) { view, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            (view.layoutParams as ViewGroup.MarginLayoutParams).topMargin = baseTop + cutout.top
+            view.requestLayout()
+            insets
+        }
     }
 
     private fun onOfferChanged(desktops: List<DiscoveredDesktop>) {
@@ -459,5 +515,8 @@ class DeckActivity : AppCompatActivity() {
         const val SEARCH_WINDOW_MS = 6_000L
         const val STATE_DISMISSED_IDS = "found_dismissed_ids"
         const val STATE_OFFER_FINISHED = "found_offer_finished"
+
+        /** Addresses the user answered "Not now" for; kept for as long as the app process runs. */
+        val declinedAddresses = mutableSetOf<String>()
     }
 }

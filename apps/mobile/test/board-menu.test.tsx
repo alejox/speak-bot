@@ -104,7 +104,8 @@ describe("editing in the player, without a board editor", () => {
     expect(screen.getByText(`Page ${MAX_BOARD_PAGES} of ${MAX_BOARD_PAGES}`)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Next page" }).at(-1)).toBeDisabled();
-  });
+    // 99 clicks through the pager: well within budget locally, but slow CI runners went past the 5 s default.
+  }, 30_000);
 });
 
 describe("board menu", () => {
