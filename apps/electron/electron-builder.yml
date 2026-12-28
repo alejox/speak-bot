@@ -1,5 +1,6 @@
 # Installers for macOS, Windows and Linux. Built by .github/workflows/release.yml on v* tags.
-# The apps are not code-signed: see the README for the Gatekeeper and SmartScreen warnings.
+# Windows and Linux are not code-signed (see the README for the SmartScreen warning). macOS is signed ad hoc by
+# this file; scripts/dist-mac.mjs signs it with a Developer ID and notarizes it when a certificate is available.
 appId: io.github.alejox.speeddeck
 productName: Speed Deck
 artifactName: speed-deck-${version}-${os}-${arch}.${ext}
@@ -33,15 +34,23 @@ publish:
 
 mac:
   category: public.app-category.utilities
-  # No Apple Developer ID, so no notarization. "-" signs ad hoc: an unsigned Apple Silicon app
-  # is reported as "damaged" instead of showing the usual "unidentified developer" prompt.
+  # The build without a Developer ID (a plain `electron-builder --mac`, or scripts/dist-mac.mjs when there is no
+  # certificate). "-" signs ad hoc: an unsigned Apple Silicon app is reported as "damaged" instead of showing
+  # the usual "unidentified developer" prompt. scripts/dist-mac.mjs replaces these three settings for a
+  # Developer ID build (identity, hardened runtime with build/entitlements.developer-id.plist, notarization).
   identity: "-"
   # Only needed for notarization; with ad-hoc signing it would block loading Electron's frameworks.
   hardenedRuntime: false
+  # Never notarize an ad-hoc app, even if notarization credentials happen to be in the environment.
+  notarize: false
   # One universal app for Apple Silicon and Intel, so nobody can pick the wrong download. An Intel
   # build on an Apple Silicon Mac runs under Rosetta, which macOS reports as ending support.
+  # The dmg is the installer people download; the zip is what electron-updater installs on a Mac signed with a
+  # Developer ID (Squirrel.Mac needs it, and without it latest-mac.yml cannot be written).
   target:
     - target: dmg
+      arch: [universal]
+    - target: zip
       arch: [universal]
 
 win:

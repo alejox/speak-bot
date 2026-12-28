@@ -13,6 +13,7 @@
     "dev": "npm run build && electron .",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
+    "dist:mac": "node scripts/dist-mac.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "dist:store": "node scripts/dist-store.mjs"
