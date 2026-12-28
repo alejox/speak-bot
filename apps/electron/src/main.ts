@@ -13,6 +13,7 @@ import { trayStrings, type TrayStrings } from "./tray-strings";
 import { AppUpdateController, type UpdateNotice, type UpdaterBackend } from "./update/app-update-controller";
 import { createElectronUpdaterBackend } from "./update/electron-updater-backend";
 import { trayUpdateItem, updateNotification } from "./update/tray-update-item";
+import { isSignedWithDeveloperId } from "./update/mac-signature";
 import { updateMode } from "./update/update-mode";
 
 const log = (message: string) => console.log(`[speed-deck] ${message}`);
@@ -180,9 +181,9 @@ function openExternal(decision: LinkDecision): void {
 }
 
 /**
- * The updater for this installation: downloads and installs on Windows and for a Linux AppImage, only
- * announces on macOS and for a Linux .deb, and does nothing in development, without an update source or in
- * an installer built without a release version (0.0.0).
+ * The updater for this installation: downloads and installs on Windows, for a Linux AppImage and on macOS when
+ * the app is signed with a Developer ID; only announces on an ad-hoc signed Mac app and for a Linux .deb; and
+ * does nothing in development, without an update source or in an installer built without a release version (0.0.0).
  */
 function createUpdater(): AppUpdateController {
   const mode = updateMode({
@@ -192,6 +193,7 @@ function createUpdater(): AppUpdateController {
     hasUpdateConfig: existsSync(join(process.resourcesPath, "app-update.yml")),
     currentVersion: app.getVersion(),
     windowsStore: process.windowsStore === true,
+    developerIdSigned: process.platform === "darwin" && app.isPackaged && isSignedWithDeveloperId(app.getPath("exe")),
   });
   const noticeFile = join(app.getPath("userData"), "update-notice.json");
   let backend: UpdaterBackend | undefined;

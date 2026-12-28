@@ -14,10 +14,23 @@ describe("updateMode", () => {
     expect(updateMode({ ...packaged, platform: "linux", appImage: "" })).toBe("notify");
   });
 
-  it("only announces updates on macOS, where the app is not signed with a Developer ID", () => {
+  it("only announces updates on macOS when the app is not signed with a Developer ID (ad hoc or unsigned)", () => {
     expect(updateMode({ ...packaged, platform: "darwin" })).toBe("notify");
+    expect(updateMode({ ...packaged, platform: "darwin", developerIdSigned: false })).toBe("notify");
     // APPIMAGE means nothing outside Linux.
     expect(updateMode({ ...packaged, platform: "darwin", appImage: "/tmp/x.AppImage" })).toBe("notify");
+  });
+
+  it("installs updates by itself on macOS when the running app is signed with a Developer ID", () => {
+    expect(updateMode({ ...packaged, platform: "darwin", developerIdSigned: true })).toBe("auto");
+  });
+
+  it("does not let a Developer ID signature turn updates on where they are off", () => {
+    expect(updateMode({ ...packaged, platform: "darwin", developerIdSigned: true, isPackaged: false })).toBe("disabled");
+    expect(updateMode({ ...packaged, platform: "darwin", developerIdSigned: true, hasUpdateConfig: false })).toBe("disabled");
+    expect(updateMode({ ...packaged, platform: "darwin", developerIdSigned: true, currentVersion: "0.0.0" })).toBe("disabled");
+    // The signature only matters on macOS.
+    expect(updateMode({ ...packaged, platform: "linux", developerIdSigned: true })).toBe("notify");
   });
 
   it("is disabled for a Microsoft Store install, which the Store updates", () => {

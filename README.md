@@ -24,11 +24,11 @@ Download the installer for your system from the [latest release](https://github.
 
 Up to version 0.2.0 macOS had two files. If macOS says Speed Deck "will not work" in a future version, you installed the Intel one (`mac-x64`) on an Apple Silicon Mac: install the current universal file over it. Your boards and settings are kept.
 
-#### The installers are not signed yet
+#### Signed installers
 
-Your system will warn you the first time. To open the app anyway:
+The macOS app is signed with an Apple Developer ID and notarized by Apple from the first release built with the certificate (see [Signing the macOS app](#signing-the-macos-app)): it opens with only the usual "downloaded from the Internet" question. Earlier macOS versions, and the Windows and Linux installers, are not signed yet, so your system warns you the first time. To open the app anyway:
 
-- **macOS**: double-click the app. When it is blocked, open **System Settings → Privacy & Security** and click **Open Anyway**.
+- **macOS (versions not signed yet)**: double-click the app. When it is blocked, open **System Settings → Privacy & Security** and click **Open Anyway**.
 - **Windows**: on the "Windows protected your PC" screen, click **More info → Run anyway**.
 - **Linux (AppImage)**: make the file executable (`chmod +x speed-deck-*.AppImage`) and run it. Install `espeak-ng` and `pulseaudio-utils` for the voice. The tray icon on GNOME needs the AppIndicator extension.
 
@@ -40,16 +40,17 @@ The computer app looks for a new version by itself: once shortly after it starts
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Windows           | Downloads it in the background and installs it when you quit the app, or right away with **Reiniciar para actualizar**.    |
 | Linux (AppImage)  | The same: downloads it, then replaces the AppImage file when you quit or with **Reiniciar para actualizar**.               |
-| macOS             | Only tells you. **Descargar la versión X** opens the release page; download the `.dmg` and install it over the old app.    |
+| macOS (signed)    | The same as Windows: downloads it and installs it when you quit, or right away with **Reiniciar para actualizar**.         |
+| macOS (not signed) | Only tells you. **Descargar la versión X** opens the release page; download the `.dmg` and install it over the old app.   |
 | Linux (`.deb`)    | Only tells you, like macOS. Download the new `.deb` and install it.                                                        |
 
-macOS cannot install updates by itself because the app is not signed with an Apple Developer ID (see above), so each new version is installed by hand, with the same Gatekeeper warning as the first time.
+macOS only lets an app replace itself when it is signed with an Apple Developer ID. The app reads its own signature when it starts: a signed one updates itself; an app from before signing (signed ad hoc) only tells you, so install the first signed version by hand once, and it updates itself from then on.
 
 Nothing interrupts you: there are no dialogs. You get one system notification per version (when it is downloaded, or on macOS and `.deb` when it is found), and the state is shown in **Ajustes → Acerca de y actualizaciones** and in the tray menu. If the app cannot reach GitHub it says so there and tries again later.
 
 - **Check by hand**: **Ajustes → Acerca de y actualizaciones → Buscar actualizaciones**, or **Buscar actualizaciones** in the tray menu.
 - **Turn automatic checks off**: uncheck **Buscar actualizaciones automáticamente** in the same place. The app then only checks when you ask.
-- **What is sent**: to check, the app asks GitHub for the list of releases and the small file that describes the latest one, and on Windows and AppImage it downloads the installer from GitHub. Nothing else is sent: no account, no identifier, nothing about how you use the app. The requests are the same from every installation (the update library's own per-installation id is replaced by a constant). As with any web request, GitHub sees the computer's IP address.
+- **What is sent**: to check, the app asks GitHub for the list of releases and the small file that describes the latest one, and on Windows, AppImage and a signed Mac it downloads the new version from GitHub. Nothing else is sent: no account, no identifier, nothing about how you use the app. The requests are the same from every installation (the update library's own per-installation id is replaced by a constant). As with any web request, GitHub sees the computer's IP address.
 - Only published stable releases are offered, never a preview version or an older one.
 - An app run from source (`npm run dev`) never checks for updates. Neither does an installer built without a release version (`0.0.0`): **Ajustes → Acerca de y actualizaciones** calls it a development build.
 
@@ -400,14 +401,68 @@ Installed computer apps update from published GitHub Releases, so publishing a v
 
 3. **Wait for the workflow.** `.github/workflows/release.yml` runs the tests and builds on macOS, Windows and Linux, then creates the GitHub Release `v1.4.0` with generated release notes and attaches:
    - the installers: `speed-deck-1.4.0-mac-universal.dmg`, `speed-deck-1.4.0-win-x64.exe`, and the Linux `.AppImage` and `.deb`;
-   - the update metadata the installed apps read: `latest.yml` (Windows), `latest-mac.yml` and `latest-linux.yml`, plus the `.blockmap` files that let Windows download only what changed.
+   - `speed-deck-1.4.0-mac-universal.zip`, the file a signed Mac app downloads to update itself;
+   - the update metadata the installed apps read: `latest.yml` (Windows), `latest-mac.yml` and `latest-linux.yml`, plus the `.blockmap` files that let the apps download only what changed.
 
-   The release job stops without publishing if an operating system's metadata file is missing or if two jobs produced a file with the same name. It needs no secret besides the `GITHUB_TOKEN` every workflow gets.
+   The release job stops without publishing if an operating system's metadata file or the macOS update zip is missing, or if two jobs produced a file with the same name. It needs no secret besides the `GITHUB_TOKEN` every workflow gets, plus the optional Apple secrets that sign the macOS app (next section).
 4. **Check the release page.** Installed apps find it at their next check (within 6 hours, or at once with **Buscar actualizaciones**). Until the three `latest*.yml` files are attached, a check answers "could not check" and is retried later.
 
 Do not delete or rename the `latest*.yml` files of the newest release, and do not mark it as a pre-release: the apps only look at the latest full release. Running the workflow by hand (**Run workflow**) builds the installers as artifacts without publishing anything.
 
 The update source is `publish` in `apps/electron/electron-builder.yml` (GitHub, `alejox/speak-bot`); electron-builder embeds it in the app as `app-update.yml`. A real update can only be tried with two published releases: install the older one, then publish the newer one.
+
+### Signing the macOS app
+
+The macOS installers are built by `apps/electron/scripts/dist-mac.mjs`. It signs with a **Developer ID Application** certificate, with the hardened runtime (entitlements in `apps/electron/build/entitlements.developer-id.plist`), when one is available: from `CSC_LINK` (a base64 `.p12`, in CI) or, on your Mac, from the keychain. With notarization credentials it also has Apple notarize the app and the dmg and staples the tickets to them. Without a certificate it builds the ad-hoc signed app as before, and without credentials it signs but does not notarize; neither stops the build. Only half of an API key (one of the three values missing) stops it.
+
+What the owner of the Apple Developer account does once (the build never creates or reads these files):
+
+1. **Create the certificate.** In Xcode: **Settings → Accounts → (your team) → Manage Certificates → + → Developer ID Application** (or at [developer.apple.com → Certificates](https://developer.apple.com/account/resources/certificates/list) with a certificate signing request from Keychain Access). Only the Account Holder can create it. It lands in your login keychain; check with `security find-identity -v -p codesigning`, which should list `Developer ID Application: <name> (<team id>)`.
+2. **Create an App Store Connect API key for notarization.** [App Store Connect → Users and Access → Integrations → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api) → **+**, access **Developer**. Download the `.p8` file (only possible once) and note its **Key ID** and the **Issuer ID** shown above the list.
+3. **Store the notarization credentials in your keychain** (for local builds), with the key you downloaded:
+
+   ```sh
+   xcrun notarytool store-credentials notarizacion \
+     --key /path/to/AuthKey_<KEY_ID>.p8 \
+     --key-id <KEY_ID> \
+     --issuer <ISSUER_ID>
+   ```
+
+**Build a signed and notarized dmg on your Mac:**
+
+```sh
+npm run build
+APPLE_KEYCHAIN_PROFILE=notarizacion npm run dist:mac -w @speed-deck/electron -- --version 1.4.0
+```
+
+The files are in `apps/electron/release/`. `--output <folder>` writes them elsewhere. Without `APPLE_KEYCHAIN_PROFILE` the app is signed but not notarized; with `CSC_IDENTITY_AUTO_DISCOVERY=false` the keychain is not searched and the app is signed ad hoc.
+
+**Sign the release builds on GitHub:** add these repository secrets (**Settings → Secrets and variables → Actions**). `.github/workflows/release.yml` passes them to the macOS job only; without them it builds the ad-hoc app as before.
+
+| Secret                         | Value                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `APPLE_CERTIFICATE_P12_BASE64` | The certificate and its private key as a `.p12`, base64 (below).                                         |
+| `APPLE_CERTIFICATE_PASSWORD`   | The password you gave the `.p12` when exporting it.                                                      |
+| `APPLE_API_KEY_P8`             | The whole content of the `.p8` file, including the `BEGIN`/`END PRIVATE KEY` lines.                      |
+| `APPLE_API_KEY_ID`             | The API key's Key ID.                                                                                    |
+| `APPLE_API_ISSUER`             | The Issuer ID.                                                                                           |
+
+To produce the `.p12`: in Keychain Access, under **My Certificates**, right-click **Developer ID Application: …** → **Export**, format **Personal Information Exchange (.p12)**, with a password. Then copy its base64 to the clipboard and paste it as the secret value, and delete the exported file:
+
+```sh
+base64 -i DeveloperID.p12 | pbcopy
+```
+
+**Check a build:**
+
+```sh
+codesign --verify --deep --strict --verbose=2 "apps/electron/release/mac-universal/Speed Deck.app"
+codesign -dv --verbose=2 "apps/electron/release/mac-universal/Speed Deck.app"   # Authority=Developer ID Application: …
+spctl -a -vvv -t install apps/electron/release/speed-deck-1.4.0-mac-universal.dmg   # accepted, source=Notarized Developer ID
+xcrun stapler validate apps/electron/release/speed-deck-1.4.0-mac-universal.dmg
+```
+
+For a downloaded release, run the last three on the `.dmg` and on the app after copying it to **Applications**. A signed app updates itself only from another signed release: the first signed version must be installed by hand.
 
 ### Publishing to Google Play
 
