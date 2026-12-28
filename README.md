@@ -422,7 +422,7 @@ What the owner of the Apple Developer account does once (the build never creates
 3. **Store the notarization credentials in your keychain** (for local builds), with the key you downloaded:
 
    ```sh
-   xcrun notarytool store-credentials speed-deck \
+   xcrun notarytool store-credentials notarizacion \
      --key /path/to/AuthKey_<KEY_ID>.p8 \
      --key-id <KEY_ID> \
      --issuer <ISSUER_ID>
@@ -432,7 +432,7 @@ What the owner of the Apple Developer account does once (the build never creates
 
 ```sh
 npm run build
-APPLE_KEYCHAIN_PROFILE=speed-deck npm run dist:mac -w @speed-deck/electron -- --version 1.4.0
+APPLE_KEYCHAIN_PROFILE=notarizacion npm run dist:mac -w @speed-deck/electron -- --version 1.4.0
 ```
 
 The files are in `apps/electron/release/`. `--output <folder>` writes them elsewhere. Without `APPLE_KEYCHAIN_PROFILE` the app is signed but not notarized; with `CSC_IDENTITY_AUTO_DISCOVERY=false` the keychain is not searched and the app is signed ad hoc.
