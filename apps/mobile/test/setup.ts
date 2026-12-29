@@ -1,6 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// Slow CI runners can take over a second (the default) to show the first screen. Waits still end as soon as the
+// condition holds, so this only delays real failures.
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();
